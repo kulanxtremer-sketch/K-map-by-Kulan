@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>4-Variable K-Map Solver</title>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      background: #f4f6f8;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 20px;
+    }
+    h1 { color: #333; }
+    input {
+      padding: 8px;
+      width: 250px;
+      border: 1px solid #aaa;
+      border-radius: 6px;
+      margin-right: 10px;
+    }
+    button {
+      padding: 8px 15px;
+      background: #007bff;
+      color: white;
+      border: none;
+      border-radius: 6px;
+      cursor: pointer;
+    }
+    button:hover { background: #0056b3; }
+    table { margin-top: 20px; border-collapse: collapse; position: relative; }
+    td, th {
+      border: 1px solid #333;
+      text-align: center;
+      font-size: 18px;
+      width: 60px;
+      height: 60px;
+      position: relative;
+    }
+    th { background: #ddd; }
+    .group-box {
+      position: absolute;
+      border: 3px solid;
+      border-radius: 10px;
+      opacity: 0.35;
+      pointer-events: none;
+    }
+    #expression {
+      margin-top: 20px;
+      font-size: 20px;
+      font-weight: bold;
+    }
+  </style>
+</head>
+<body>
+
+  <h1>4-Variable K-Map Solver</h1>
+  <p>Enter minterms (0–15) separated by commas:</p>
+  <div>
+    <input type="text" id="minterms" placeholder="e.g. 1,5,7,12">
+    <button onclick="generateKmap()">Solve</button>
+  </div>
+
+  <div style="position:relative;">
+    <table id="kmap"></table>
+  </div>
+
+  <div id="expression"></div>
+
+  <script>
+    // Vertical-first arrangement
+    const kmapOrder = [
+      [0, 4, 12, 8],
+      [1, 5, 13, 9],
+      [3, 7, 15, 11],
+      [2, 6, 14, 10]
+    ];
+    const rowLabels = ["00","01","11","10"]; // AB
+    const colLabels = ["00","01","11","10"]; // CD
+    const variables = ["A","B","C","D"];
+    const colors = ["red","blue","green","purple","orange","brown","pink","cyan"];
+
+    function getBinary(num){ return num.toString(2).padStart(4,"0"); }
+
+    function generateKmap() {
+      document.querySelectorAll(".group-box").forEach(e => e.remove());
+      let input = document.getElementById("minterms").value;
+      let minterms = input.split(",").map(n => parseInt(n.trim())).filter(n => !isNaN(n) && n>=0 && n<=15);
+
+      // Build table
+      let table = "<tr><th>AB\\CD</th>";
+      colLabels.forEach(cl => table += `<th>${cl}</th>`);
+      table += "</tr>";
+      for (let r=0; r<4; r++) {
+        table += `<tr><th>${rowLabels[r]}</th>`;
+        for (let c=0; c<4; c++) {
+          let num = kmapOrder[c][r]; // swapped indexing
+          let val = minterms.includes(num) ? 1 : 0;
+          table += `<td id="cell-${num}">${val}<br><small>(${num})</small></td>`;
+        }
+        table += "</tr>";
+      }
+      document.getElementById("kmap").innerHTML = table;
+
+      // Find groups + SOP
+      let groups = findGroups(minterms);
+      drawGroups(groups);
+      let sop = groups.map(g => groupToExpression(g)).join(" + ");
+      document.getElementById("expression").innerText = "Minimal SOP: " + (sop || "0");
+    }
+
+    function findGroups(minterms) {
+      let groups = [];
+      let used = new Set();
+
+      function isOne(r,c){
+        let num = kmapOrder[c%4][r%4];
+        return minterms.includes(num);
+      }
+
+      // Try biggest groups first: 8 → 4 → 2 → 1
+      // Group of 8 (rows or cols)
+      for(let r=0;r<4;r++){
+        if([0,1,2,3].every(c => isOne(r,c) && isOne((r+1)%4,c))){
+          groups.push({cells:[r,(r+1)%4], type:"row2"});
+        }
+      }
+      for(let c=0;c<4;c++){
+        if([0,1,2,3].every(r => isOne(r,c) && isOne(r,(c+1)%4))){
+          groups.push({cells:[c,(c+1)%4], type:"col2"});
+        }
+      }
+
+      // Group of 4 squares
+      for(let r=0;r<4;r++){
+        for(let c=0;c<4;c++){
+          if(isOne(r,c)&&isOne(r,(c+1)%4)&&isOne((r+1)%4,c)&&isOne((r+1)%4,(c+1)%4)){
+            groups.push({cells:[[r,c],[r,(c+1)%4],[(r+1)%4,c],[(r+1)%4,(c+1)%4]], type:"block4"});
+          }
+        }
+      }
+
+      // Groups of 2 (rows)
+      for(let r=0;r<4;r++){
+        for(let c=0;c<4;c++){
+          if(isOne(r,c)&&isOne(r,(c+1)%4)){
+            groups.push({cells:[[r,c],[r,(c+1)%4]], type:"row2small"});
+          }
+        }
+      }
+      // Groups of 2 (cols)
+      for(let r=0;r<4;r++){
+        for(let c=0;c<4;c++){
+          if(isOne(r,c)&&isOne((r+1)%4,c)){
+            groups.push({cells:[[r,c],[(r+1)%4,c]], type:"col2small"});
+          }
+        }
+      }
+
+      // Singles
+      for(let r=0;r<4;r++){
+        for(let c=0;c<4;c++){
+          if(isOne(r,c)){
+            groups.push({cells:[[r,c]], type:"single"});
+          }
+        }
+      }
+
+      return groups;
+    }
+
+    function drawGroups(groups){
+      let container = document.querySelector("table");
+      let colorIndex = 0;
+      groups.forEach(g=>{
+        let div=document.createElement("div");
+        div.className="group-box";
+        div.style.borderColor=colors[colorIndex%colors.length];
+        colorIndex++;
+        let rect=getBoundingBox(g.cells);
+        div.style.left=rect.left+"px";
+        div.style.top=rect.top+"px";
+        div.style.width=rect.width+"px";
+        div.style.height=rect.height+"px";
+        container.parentElement.appendChild(div);
+      });
+    }
+
+    function getBoundingBox(cells){
+      let tds = cells.map(([r,c])=>{
+        let num=kmapOrder[c][r];
+        return document.getElementById("cell-"+num).getBoundingClientRect();
+      });
+      let top=Math.min(...tds.map(b=>b.top));
+      let left=Math.min(...tds.map(b=>b.left));
+      let bottom=Math.max(...tds.map(b=>b.bottom));
+      let right=Math.max(...tds.map(b=>b.right));
+      let container=document.querySelector("table").getBoundingClientRect();
+      return {top:top-container.top,left:left-container.left,width:right-left,height:bottom-top};
+    }
+
+    function groupToExpression(group){
+      // Convert group cells to expression (basic version)
+      let nums=[];
+      group.cells.forEach(([r,c])=>{
+        nums.push(kmapOrder[c][r]);
+      });
+      nums=[...new Set(nums)];
+      let binaries=nums.map(n=>getBinary(n));
+      let expr="";
+      for(let i=0;i<4;i++){
+        let allSame=binaries.every(b=>b[i]===binaries[0][i]);
+        if(allSame){
+          expr += binaries[0][i]==="1"?variables[i]:variables[i]+"′";
+        }
+      }
+      return expr||"1";
+    }
+  </script>
+
+</body>
+</html>
+
